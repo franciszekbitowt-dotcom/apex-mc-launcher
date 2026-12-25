@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+.env
+.venv/
+venv/
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+
+# Apex MC Launcher dane runtime
+instances/
+minecraft_data/
+cache/
+accounts.json
+settings.json
+launcher.log
+*.mrpack
+
+# Distribution / build
+build/
+dist/
+*.egg-info/
+*.exe
