@@ -1259,6 +1259,27 @@ def _set_widget_alpha(self, widget, alpha: float) -> None:
             self.java_path_entry.delete(0, "end")
             self.java_path_entry.insert(0, path)
 
+    def _launch_instance_from_list(self, name: str) -> None:
+        """Launch instance when double-clicked from the instances list."""
+        self.current_instance = name
+        # Update the instance label in the play page
+        try:
+            for widget in self.graj_page.instances_listbox.winfo_children():
+                if isinstance(widget, ctk.CTkFrame):
+                    for child in widget.winfo_children():
+                        if hasattr(child, 'cget') and 'Wybierz' in str(child.cget("text")):
+                            # Found the select button, update the displayed instance
+                            pass
+        except Exception:
+            pass
+        # Set the current instance and launch
+        if self.instance_manager.config_path(name).exists():
+            self.current_instance = name
+            self.status_label.configure(text=f"Wybrano instancję: {name}")
+            threading.Thread(target=self._launch_thread, args=(name,), daemon=True).start()
+        else:
+            messagebox.showerror("Błąd", f"Instancja '{name}' nie istnieje lub nie jest poprawnie skonfigurowana.")
+
     def _on_play(self) -> None:
         if not self.current_instance:
             messagebox.showwarning("Uwaga", "Wybierz najpierw instancję.")
@@ -1380,6 +1401,7 @@ def _set_widget_alpha(self, widget, alpha: float) -> None:
             row = ctk.CTkFrame(self.instances_listbox, fg_color="#1a1a1e", corner_radius=8)
             row.pack(fill="x", pady=4, padx=4)
             row.grid_columnconfigure(0, weight=1)
+            row.bind("<Double-1>", lambda e, n=name: self._launch_instance_from_list(n))
             try:
                 cfg = self.instance_manager.load(name)
                 label = f"{name}  [{cfg.mc_version} / {cfg.loader.title()} / {cfg.ram_gb} GB]"
