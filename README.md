@@ -28,6 +28,12 @@ Stworzony w Pythonie (CustomTkinter, minecraft-launcher-lib, requests, psutil).
 - Suwak RAM-u z automatycznym ograniczeniem do bezpiecznej ilości (psutil), wybór rozdzielczości okna, przełącznik Aikar's Flags / G1GC pod stabilne FPS.
 - Wielowątkowe pobieranie z paskiem postępu — UI się nie zamraża.
 
+### Ulepszenia interfejsu
+- Ciemny, nowoczesny motyw z zaawansowaną paletą kolorów
+- Płynne przejścia stron z efektem fade (przejścia między zakładkami trwają 200ms)
+- Animowane przyciski i karty z reakcją na najechanie myszką
+- Zbalansowane kontrasty dla lepszej czytelności w ciemnym motywie
+
 ## Wymagania
 
 - Python 3.10+

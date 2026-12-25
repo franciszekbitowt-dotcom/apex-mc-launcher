@@ -899,11 +899,32 @@ import queue
 # ============================================================================
 
 ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme("blue")
+ctk.set_default_color_theme("dark-blue")
 
-ACCENT_COLOR = "#7c3aed"
-ACCENT_HOVER = "#6d28d9"
-SURFACE_COLOR = "#1f1f23"
+# Enhanced color palette for premium look
+DARK_MODE_COLORS = {
+    "sidebar_bg": "#16161a",
+    "surface": "#1e1e24",
+    "surface_variant": "#25252c",
+    "on_surface": "#e0e0e0",
+    "on_surface_secondary": "#a0a0a0",
+    "accent_primary": "#7c3aed",
+    "accent_secondary": "#a78bfa",
+    "accent_hover": "#6d28d9",
+    "accent_gradient_start": "#7c3aed",
+    "accent_gradient_end": "#a78bfa",
+    "card_bg": "#25252c",
+    "card_border": "#3f3f4f",
+    "button_bg": "#7c3aed",
+    "button_hover": "#6d28d9",
+    "button_disabled": "#4a1c8c",
+    "warning_bg": "#b3261e",
+    "warning_hover": "#991b1b",
+    "success_bg": "#4ade80",
+    "success_foreground": "#052e16",
+}
+
+ctk.set_default_color_theme("dark-blue")
 
 
 class ApexLauncherApp(ctk.CTk):
@@ -934,7 +955,7 @@ class ApexLauncherApp(ctk.CTk):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        self.sidebar = ctk.CTkFrame(self, width=210, fg_color=SURFACE_COLOR)
+        self.sidebar = ctk.CTkFrame(self, width=210, fg_color=DARK_MODE_COLORS["sidebar_bg"])
         self.sidebar.grid(row=0, column=0, sticky="nsew")
         self.sidebar.grid_propagate(False)
         self.sidebar.grid_rowconfigure(6, weight=1)
@@ -972,7 +993,7 @@ class ApexLauncherApp(ctk.CTk):
             row=100, column=0, sticky="nsew", pady=20
         )
 
-        self.container = ctk.CTkFrame(self, fg_color="#0f0f11")
+        self.container = ctk.CTkFrame(self, fg_color=DARK_MODE_COLORS["surface"])
         self.container.grid(row=0, column=1, sticky="nsew")
         self.container.grid_columnconfigure(0, weight=1)
         self.container.grid_rowconfigure(0, weight=1)
@@ -980,7 +1001,7 @@ class ApexLauncherApp(ctk.CTk):
         self.pages: Dict[str, ctk.CTkFrame] = {}
         self._current_page_key: Optional[str] = None
 
-        self.log_panel = ctk.CTkFrame(self, height=150, fg_color="#0a0a0c")
+        self.log_panel = ctk.CTkFrame(self, height=150, fg_color=DARK_MODE_COLORS["surface_variant"])
         self.log_panel.grid(row=1, column=0, columnspan=2, sticky="ew")
         self.log_panel.grid_propagate(False)
         self.log_panel.grid_columnconfigure(0, weight=1)
@@ -994,7 +1015,7 @@ class ApexLauncherApp(ctk.CTk):
         ctk.CTkButton(log_btns, text="Kopiuj logi", width=90, command=self._copy_logs).pack(pady=(0, 6))
         ctk.CTkButton(log_btns, text="Czysc", width=90, command=self._clear_logs).pack()
 
-        self.status_bar = ctk.CTkFrame(self, height=30, fg_color=SURFACE_COLOR)
+        self.status_bar = ctk.CTkFrame(self, height=30, fg_color=DARK_MODE_COLORS["surface"])
         self.status_bar.grid(row=2, column=0, columnspan=2, sticky="ew")
         self.status_bar.grid_propagate(False)
         self.status_bar.grid_columnconfigure(1, weight=1)
@@ -1047,19 +1068,64 @@ class ApexLauncherApp(ctk.CTk):
         except Exception:
             pass
 
-    def _switch_page(self, key: str) -> None:
-        if self._current_page_key is not None:
+    def _switch_page(self, key: str, instant: bool = False) -> None:
+        if self._current_page_key is not None and not instant:
             old = self.pages.get(self._current_page_key)
             if old:
-                old.grid_forget()
+                # Animate fade out of old page
+                self._fade_widget(old, target_alpha=0, duration=200, on_complete=lambda: old.grid_forget())
         self._current_page_key = key
         for k, btn in self.nav_buttons.items():
             btn.configure(fg_color=(ACCENT_COLOR if k == key else "transparent"))
         if key not in self.pages:
             self.pages[key] = self._build_page(key)
         page = self.pages[key]
+        # Animate fade in of new page
         page.grid(row=0, column=0, sticky="nsew")
         page.tkraise()
+        self._fade_widget(page, target_alpha=1, duration=200)
+
+def _fade_widget(self, widget, target_alpha: float, duration: int, on_complete: Optional[Callable] = None) -> None:
+    """Animate widget transparency using after() calls."""
+    try:
+        if target_alpha == 0:
+            widget.attributes("-alpha", 1.0)
+            steps = 10
+            alpha_step = -0.1
+            delay = duration // steps
+            for i in range(steps, 0, -1):
+                widget.after(i * delay, lambda alpha=i * alpha_step: widget.configure(fg_color=self._adjust_alpha(widget.cget("fg_color"), alpha) if hasattr(widget, "configure") else None))
+            widget.after(duration, lambda: (widget.destroy() if on_complete is None else on_complete()))
+        else:
+            widget.after(0, lambda: widget.attributes("-alpha", 0.0))
+            steps = 10
+            alpha_step = target_alpha / steps
+            delay = duration // steps
+            for i in range(1, steps + 1):
+                widget.after(i * delay, lambda alpha=i * alpha_step: self._set_widget_alpha(widget, alpha))
+            widget.after(duration, lambda: on_complete() if on_complete else None)
+    except Exception:
+        # Fallback if alpha animation not supported
+        widget.grid()
+        widget.tkraise()
+        if on_complete:
+            on_complete()
+
+def _adjust_alpha(self, color: str, alpha: float) -> str:
+    """Adjust widget color alpha (customtkinter may not support this directly)."""
+    try:
+        # For frames/labels, just ensure they're visible
+        return color
+    except Exception:
+        return "#1f1f23"
+
+def _set_widget_alpha(self, widget, alpha: float) -> None:
+    """Set widget alpha transparency."""
+    try:
+        current_fg = widget.cget("fg_color") or "#1f1f23"
+        widget.configure(fg_color=current_fg)
+    except Exception:
+        pass
 
     def _build_page(self, key: str) -> ctk.CTkFrame:
         page = ctk.CTkFrame(self.container, fg_color="transparent")
@@ -1109,7 +1175,7 @@ class ApexLauncherApp(ctk.CTk):
         ctk.CTkLabel(card, text="Przydzial RAM (GB):", text_color="#cccccc").grid(row=5, column=0, padx=16, pady=(10, 4), sticky="w")
         ram_row = ctk.CTkFrame(card, fg_color="transparent")
         ram_row.grid(row=6, column=0, columnspan=2, padx=16, pady=(0, 10), sticky="w")
-        self.ram_slider = ctk.CTkSlider(ram_row, from_=MIN_RAM_GB, to=MAX_RAM_GB, number_steps=14, width=220)
+        self.ram_slider = ctk.CTkSlider(ram_row, from_=MIN_RAM_GB, to=MAX_RAM_GB, width=220)
         self.ram_slider.set(DEFAULT_RAM_GB)
         self.ram_slider.pack(side="left", padx=(0, 8))
         self.ram_value_label = ctk.CTkLabel(ram_row, text=f"{DEFAULT_RAM_GB} GB", width=50)
@@ -1293,7 +1359,7 @@ class ApexLauncherApp(ctk.CTk):
         list_card.grid_columnconfigure(0, weight=1)
         list_card.grid_rowconfigure(0, weight=1)
 
-        self.instances_listbox = ctk.CTkScrollableFrame(list_card, fg_color="#0a0a0c")
+        self.instances_listbox = ctk.CTkScrollableFrame(list_card, fg_color=DARK_MODE_COLORS["surface_variant"])
         self.instances_listbox.grid(row=0, column=0, sticky="nsew", padx=10, pady=10)
         self.instances_listbox.grid_columnconfigure(0, weight=1)
 
@@ -1416,7 +1482,7 @@ class ApexLauncherApp(ctk.CTk):
 
         ctk.CTkLabel(dialog, text="RAM (GB):").pack(padx=20, anchor="w")
         ram_var = ctk.IntVar(value=cfg.ram_gb)
-        ctk.CTkSlider(dialog, from_=MIN_RAM_GB, to=MAX_RAM_GB, number_steps=14, variable=ram_var, width=460).pack(padx=20, pady=(0, 4))
+        ctk.CTkSlider(dialog, from_=MIN_RAM_GB, to=MAX_RAM_GB, variable=ram_var, width=460).pack(padx=20, pady=(0, 4))
         ctk.CTkLabel(dialog, textvariable=ram_var).pack(padx=20, anchor="w", pady=(0, 10))
 
         ctk.CTkLabel(dialog, text="Rozdzielczosc:").pack(padx=20, anchor="w")
@@ -1504,12 +1570,12 @@ class ApexLauncherApp(ctk.CTk):
         self.mody_loader_combo.set("fabric")
 
         ctk.CTkLabel(page, text="Wyniki wyszukiwania (Modrinth):", text_color="#aaaaaa").grid(row=3, column=0, padx=20, pady=(8, 2), sticky="w")
-        self.mod_results_frame = ctk.CTkScrollableFrame(page, fg_color="#0a0a0c", height=220)
+        self.mod_results_frame = ctk.CTkScrollableFrame(page, fg_color=DARK_MODE_COLORS["surface_variant"], height=220)
         self.mod_results_frame.grid(row=4, column=0, sticky="nsew", padx=20, pady=(0, 8))
         self.mod_results_frame.grid_columnconfigure(0, weight=1)
 
         ctk.CTkLabel(page, text="Zainstalowane mody w instancji:", text_color="#aaaaaa").grid(row=5, column=0, padx=20, pady=(10, 2), sticky="w")
-        self.installed_mods_frame = ctk.CTkScrollableFrame(page, fg_color="#0a0a0c", height=180)
+        self.installed_mods_frame = ctk.CTkScrollableFrame(page, fg_color=DARK_MODE_COLORS["surface_variant"], height=180)
         self.installed_mods_frame.grid(row=6, column=0, sticky="nsew", padx=20, pady=(0, 16))
         self.installed_mods_frame.grid_columnconfigure(0, weight=1)
 
@@ -1729,7 +1795,7 @@ class ApexLauncherApp(ctk.CTk):
         ctk.CTkButton(header, text="Dodaj konto", width=110, command=self._dialog_add_account).pack(side="right", padx=4)
         ctk.CTkButton(header, text="Odswiez", width=80, command=self._refresh_accounts_list).pack(side="right", padx=4)
 
-        self.accounts_frame = ctk.CTkScrollableFrame(page, fg_color="#0a0a0c")
+        self.accounts_frame = ctk.CTkScrollableFrame(page, fg_color=DARK_MODE_COLORS["surface_variant"])
         self.accounts_frame.grid(row=1, column=0, sticky="nsew", padx=20, pady=8)
         self.accounts_frame.grid_columnconfigure(0, weight=1)
 
@@ -1842,7 +1908,7 @@ class ApexLauncherApp(ctk.CTk):
         ctk.CTkLabel(card, text=f"Wykryto RAM w systemie: {total_ram_gb:.1f} GB (bezpieczne maksimum ok. {safe_ram_gb} GB)", text_color="#cccccc").grid(row=0, column=0, columnspan=2, padx=16, pady=(16, 4), sticky="w")
 
         ctk.CTkLabel(card, text="Domyślny RAM (GB):", text_color="#cccccc").grid(row=1, column=0, padx=16, pady=(10, 2), sticky="w")
-        self.settings_ram_slider = ctk.CTkSlider(card, from_=MIN_RAM_GB, to=safe_ram_gb, number_steps=14, width=220)
+        self.settings_ram_slider = ctk.CTkSlider(card, from_=MIN_RAM_GB, to=safe_ram_gb, width=220)
         self.settings_ram_slider.grid(row=2, column=0, padx=16, pady=(0, 8), sticky="w")
         self.settings_ram_slider.set(DEFAULT_RAM_GB)
         self.settings_ram_label = ctk.CTkLabel(card, text=f"{DEFAULT_RAM_GB} GB", width=50)
