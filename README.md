@@ -28,6 +28,10 @@ Stworzony w Pythonie (CustomTkinter, minecraft-launcher-lib, requests, psutil).
 - Suwak RAM-u z automatycznym ograniczeniem do bezpiecznej ilości (psutil), wybór rozdzielczości okna, przełącznik Aikar's Flags / G1GC pod stabilne FPS.
 - Wielowątkowe pobieranie z paskiem postępu — UI się nie zamraża.
 
+### Nowe funkcje interfejsu
+- Podwójne kliknięcie (double-click) na instancję w liście uruchamia grę natychmiast
+- Wskazówka w kontekście przycisku "Wybierz i graj" w głównym menu
+
 ### Ulepszenia interfejsu
 - Ciemny, nowoczesny motyw z zaawansowaną paletą kolorów
 - Płynne przejścia stron z efektem fade (przejścia między zakładkami trwają 200ms)
