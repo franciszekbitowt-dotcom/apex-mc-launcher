@@ -538,11 +538,14 @@ class MicrosoftOAuthClient:
 
     def get_login_url(self) -> Tuple[str, str]:
         """Zwraca URL do logowania Microsoft oraz state (do walidacji)."""
-        return mclib.microsoft_account.get_login_url(self.client_id, self.redirect_uri)
+        import secrets
+        state = secrets.token_urlsafe(32)
+        url = mclib.microsoft_account.get_login_url(self.client_id, self.redirect_uri, state)
+        return url, state
 
-    def complete_auth(self, state: str, code: str) -> Dict[str, Any]:
-        """Kończy proces logowania Microsoft po wprowadzeniu kodu przez użytkownika."""
-        return mclib.microsoft_account.complete_microsoft_auth(code, state, self.client_id, self.redirect_uri)
+    def complete_auth(self, state: str, redirect_url: str) -> Dict[str, Any]:
+        """Kończy proces logowania Microsoft po wprowadzeniu pełnego URL przekierowania."""
+        return mclib.microsoft_account.complete_microsoft_auth(redirect_url, state, self.client_id, self.redirect_uri)
 
     def refresh_mc_token(self, refresh_token: str) -> Dict[str, Any]:
         """Odświeża token Minecraft na podstawie refresh tokena Microsoft."""
@@ -1046,6 +1049,9 @@ class ApexLauncherApp(ctk.CTk):
         self.msa_client = MicrosoftOAuthClient()
         self.msa_manager = MSAAccountManager()
         self.msa_login_in_progress = False
+        self.available_mc_versions: List[str] = list(POPULAR_MC_VERSIONS)
+        self._versions_loading = False
+        self.version_combo: Optional[ctk.CTkComboBox] = None
 
         self.log_queue: "queue.Queue[str]" = queue.Queue()
         self.current_instance: Optional[str] = None
@@ -1679,9 +1685,12 @@ class ApexLauncherApp(ctk.CTk):
         ent_name.focus()
 
         ctk.CTkLabel(dialog, text="Wersja Minecrafta:").pack(padx=20, anchor="w")
-        version_combo = ctk.CTkComboBox(dialog, values=list(POPULAR_MC_VERSIONS), width=460)
-        version_combo.pack(padx=20, pady=(0, 10))
-        version_combo.set(cfg.mc_version if cfg.mc_version in POPULAR_MC_VERSIONS else POPULAR_MC_VERSIONS[-1])
+        ver_row = ctk.CTkFrame(dialog, fg_color="transparent")
+        ver_row.pack(padx=20, pady=(0, 10), fill="x")
+        self.version_combo = ctk.CTkComboBox(ver_row, values=self.available_mc_versions, width=380)
+        self.version_combo.pack(side="left", padx=(0, 5))
+        self.version_combo.set(cfg.mc_version if cfg.mc_version in self.available_mc_versions else self.available_mc_versions[-1])
+        ctk.CTkButton(ver_row, text="Odśwież", width=70, command=self._fetch_mc_versions).pack(side="left")
 
         ctk.CTkLabel(dialog, text="Loader:").pack(padx=20, anchor="w")
         loader_combo = ctk.CTkComboBox(dialog, values=SUPPORTED_LOADERS, width=460)
@@ -1717,7 +1726,7 @@ class ApexLauncherApp(ctk.CTk):
             try:
                 new_cfg = InstanceConfig(
                     name=name,
-                    mc_version=version_combo.get(),
+                    mc_version=self.version_combo.get(),
                     loader=loader_combo.get(),
                     ram_gb=int(ram_var.get()),
                     resolution=res_combo.get(),
@@ -1770,9 +1779,12 @@ class ApexLauncherApp(ctk.CTk):
         self.mod_search_entry.bind("<Return>", lambda e: self._search_mods())
         ctk.CTkButton(search_card, text="Szukaj", width=90, command=self._search_mods).grid(row=1, column=3, padx=12, pady=(0, 8))
         ctk.CTkLabel(search_card, text="Wersja / loader:", text_color="#cccccc").grid(row=2, column=0, padx=12, pady=(0, 4), sticky="w")
-        self.mody_version_combo = ctk.CTkComboBox(search_card, values=POPULAR_MC_VERSIONS, width=140)
-        self.mody_version_combo.grid(row=3, column=0, padx=12, pady=(0, 10), sticky="w")
+        ver_loader_row = ctk.CTkFrame(search_card, fg_color="transparent")
+        ver_loader_row.grid(row=3, column=0, padx=12, pady=(0, 10), sticky="w")
+        self.mody_version_combo = ctk.CTkComboBox(ver_loader_row, values=self.available_mc_versions, width=140)
+        self.mody_version_combo.pack(side="left", padx=(0, 5))
         self.mody_version_combo.set("1.21.4")
+        ctk.CTkButton(ver_loader_row, text="Odśwież", width=70, command=self._fetch_mc_versions).pack(side="left")
         self.mody_loader_combo = ctk.CTkComboBox(search_card, values=SUPPORTED_LOADERS, width=120)
         self.mody_loader_combo.grid(row=3, column=1, padx=8, pady=(0, 10), sticky="w")
         self.mody_loader_combo.set("fabric")
@@ -2150,20 +2162,21 @@ class ApexLauncherApp(ctk.CTk):
                 self.after(0, lambda: self.log(f"Otwieranie przeglądarki do logowania Microsoft..."))
                 self.after(0, lambda: webbrowser.open(login_url))
                 
-                # Pokaż okno dialogowe z instrukcją i pobierz kod
-                code = simpledialog.askstring(
+                # Pokaż okno dialogowe z pełnym URL przekierowania
+                redirect_url = simpledialog.askstring(
                     "Logowanie Microsoft",
-                    "Po zalogowaniu w przeglądarce zostaniesz przekierowany na stronę z kodem.\n"
-                    "Wpisz tutaj kod autoryzacji:",
+                    "Po zalogowaniu w przeglądarce zostaniesz przekierowany na stronę.\n"
+                    "SKOPiuj CAŁY adres URL z paska adresu i wklej go tutaj:\n\n"
+                    "(Przykład: http://localhost:1713?code=abc123...&state=xyz...)",
                     parent=self,
                 )
-                
-                if not code:
+
+                if not redirect_url:
                     self.after(0, lambda: self.log("Anulowano logowanie Microsoft."))
                     return
 
-                # Ukończ proces logowania
-                auth_data = self.msa_client.complete_auth(state, code)
+                # Ukończ proces logowania z pełnym URL przekierowania
+                auth_data = self.msa_client.complete_auth(state, redirect_url)
                 access_token = auth_data["access_token"]
                 refresh_token = auth_data.get("refresh_token", "")
                 expires_in = auth_data.get("expires_in", 3600)
@@ -2249,6 +2262,45 @@ class ApexLauncherApp(ctk.CTk):
         for j in javalist:
             self.log(f"  - {j['label']}: {j['path']}")
         self.set_status(f"Wykryto {len(javalist)} instalacji Javy.")
+
+    def _fetch_mc_versions(self) -> None:
+        """Pobiera listę dostępnych wersji Minecraft z serwerów Mojang."""
+        if self._versions_loading:
+            return
+        self._versions_loading = True
+        self.set_status("Pobieranie listy wersji Minecraft...")
+
+        def run_fetch() -> None:
+            try:
+                version_manifest = mclib.utils.get_version_manifest()
+                versions = [v["id"] for v in version_manifest.get("versions", [])]
+                # Filtruj tylko release wersje (nie snapshoty)
+                release_versions = [v for v in versions if not v.endswith("-snapshot")]
+                if release_versions:
+                    self.available_mc_versions = release_versions
+                    self.after(0, lambda: self.log(f"Pobrano {len(release_versions)} wersji Minecraft."))
+                    self.after(0, self._update_version_combos)
+                else:
+                    self.after(0, lambda: self.log("Nie udało się pobrać wersji Minecraft."))
+            except Exception as exc:
+                print(f"[BŁĄD] Pobieranie wersji MC: {exc}")
+                traceback.print_exc()
+                self.after(0, lambda: self.log(f"Błąd pobierania wersji: {exc}"))
+            finally:
+                self._versions_loading = False
+                self.after(0, lambda: self.set_status("Gotowy"))
+
+        threading.Thread(target=run_fetch, daemon=True).start()
+
+    def _update_version_combos(self) -> None:
+        """Aktualizuje wszystkie comboboxy wersji Minecraft."""
+        versions = self.available_mc_versions
+        # Aktualizuj combobox w dialogu nowej instancji
+        if hasattr(self, "version_combo") and self.version_combo is not None:
+            self.version_combo.configure(values=versions)
+        # Aktualizuj combobox na stronie Mody
+        if hasattr(self, "mody_version_combo") and self.mody_version_combo is not None:
+            self.mody_version_combo.configure(values=versions)
 
     # ---------------------------------------------------------------- strona Ustawienia
     def _build_page_ustawienia(self, page: ctk.CTkFrame) -> None:
