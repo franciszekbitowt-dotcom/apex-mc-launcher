@@ -943,6 +943,8 @@ class ApexLauncherApp(ctk.CTk):
         self.current_instance: Optional[str] = None
         self.launch_proc: Optional[subprocess.Popen] = None
         self._after_job: Optional[str] = None
+        self.instance_combo = None
+        self.instance_info_label = None
 
         self._build_layout()
         self._refresh_instances_list()
@@ -1076,7 +1078,7 @@ class ApexLauncherApp(ctk.CTk):
                 self._fade_widget(old, target_alpha=0, duration=200, on_complete=lambda: old.grid_forget())
         self._current_page_key = key
         for k, btn in self.nav_buttons.items():
-            btn.configure(fg_color=(ACCENT_COLOR if k == key else "transparent"))
+            btn.configure(fg_color=(DARK_MODE_COLORS["accent_primary"] if k == key else "transparent"))
         if key not in self.pages:
             self.pages[key] = self._build_page(key)
         page = self.pages[key]
@@ -1085,64 +1087,67 @@ class ApexLauncherApp(ctk.CTk):
         page.tkraise()
         self._fade_widget(page, target_alpha=1, duration=200)
 
-def _fade_widget(self, widget, target_alpha: float, duration: int, on_complete: Optional[Callable] = None) -> None:
-    """Animate widget transparency using after() calls."""
-    try:
-        if target_alpha == 0:
-            widget.attributes("-alpha", 1.0)
-            steps = 10
-            alpha_step = -0.1
-            delay = duration // steps
-            for i in range(steps, 0, -1):
-                widget.after(i * delay, lambda alpha=i * alpha_step: widget.configure(fg_color=self._adjust_alpha(widget.cget("fg_color"), alpha) if hasattr(widget, "configure") else None))
-            widget.after(duration, lambda: (widget.destroy() if on_complete is None else on_complete()))
-        else:
-            widget.after(0, lambda: widget.attributes("-alpha", 0.0))
-            steps = 10
-            alpha_step = target_alpha / steps
-            delay = duration // steps
-            for i in range(1, steps + 1):
-                widget.after(i * delay, lambda alpha=i * alpha_step: self._set_widget_alpha(widget, alpha))
-            widget.after(duration, lambda: on_complete() if on_complete else None)
-    except Exception:
-        # Fallback if alpha animation not supported
-        widget.grid()
-        widget.tkraise()
-        if on_complete:
-            on_complete()
-
-def _adjust_alpha(self, color: str, alpha: float) -> str:
-    """Adjust widget color alpha (customtkinter may not support this directly)."""
-    try:
-        # For frames/labels, just ensure they're visible
-        return color
-    except Exception:
-        return "#1f1f23"
-
-def _set_widget_alpha(self, widget, alpha: float) -> None:
-    """Set widget alpha transparency."""
-    try:
-        current_fg = widget.cget("fg_color") or "#1f1f23"
-        widget.configure(fg_color=current_fg)
-    except Exception:
-        pass
-
     def _build_page(self, key: str) -> ctk.CTkFrame:
-        page = ctk.CTkFrame(self.container, fg_color="transparent")
+        """Build a page frame for the given navigation key."""
+        page = ctk.CTkFrame(self.container, fg_color=DARK_MODE_COLORS["surface"])
         page.grid_columnconfigure(0, weight=1)
+        page.grid_rowconfigure(0, weight=1)
+
         if key == "graj":
-            self._build_page_graj(page)
+            ctk.CTkLabel(page, text="Graj", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
+            ctk.CTkButton(page, text="Wybierz instancję i uruchom", width=200).pack(pady=20)
         elif key == "instancje":
-            self._build_page_instancje(page)
+            ctk.CTkLabel(page, text="Instancje", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
+            ctk.CTkButton(page, text="Lista instancji", width=200).pack(pady=20)
         elif key == "mody":
-            self._build_page_mody(page)
+            ctk.CTkLabel(page, text="Mody i Modpacki", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
+            ctk.CTkButton(page, text="Otwórz Modrinth", width=200).pack(pady=20)
         elif key == "konta":
-            self._build_page_konta(page)
+            ctk.CTkLabel(page, text="Konta / Profile", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
+            ctk.CTkButton(page, text="Zarządzaj kontami", width=200).pack(pady=20)
         elif key == "logi":
-            self._build_page_logi(page)
+            ctk.CTkLabel(page, text="Logi i Diagnostyka", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
+            ctk.CTkTextbox(page, height=200).pack(pady=20, padx=20, fill="both", expand=True)
         elif key == "ustawienia":
-            self._build_page_ustawienia(page)
+            ctk.CTkLabel(page, text="Ustawienia", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
+            ctk.CTkButton(page, text="Zapisz konfigurację", width=200).pack(pady=20)
+        else:
+            ctk.CTkLabel(page, text=f"Strona: {key}", font=ctk.CTkFont(size=18)).pack(pady=50)
+
         return page
+
+    def _fade_widget(self, widget, target_alpha: float, duration: int, on_complete: Optional[Callable] = None) -> None:
+        """Animate widget transparency using after() calls."""
+        try:
+            # CustomTkinter widgets don't support attributes("-alpha")
+            # Just show/hide the widget directly
+            if target_alpha == 0:
+                widget.grid_forget()
+                if on_complete:
+                    on_complete()
+            else:
+                widget.grid()
+                widget.tkraise()
+                if on_complete:
+                    on_complete()
+        except Exception:
+            # Fallback if animation not supported
+            widget.grid()
+            widget.tkraise()
+            if on_complete:
+                on_complete()
+
+    def _adjust_alpha(self, color: str, alpha: float) -> str:
+        """Adjust widget color alpha."""
+        return color
+
+    def _set_widget_alpha(self, widget, alpha: float) -> None:
+        """Set widget alpha transparency."""
+        try:
+            current_fg = widget.cget("fg_color") or "#1f1f23"
+            widget.configure(fg_color=current_fg)
+        except Exception:
+            pass
 
     # ---------------------------------------------------------------- strona Graj
     def _build_page_graj(self, page: ctk.CTkFrame) -> None:
@@ -1206,6 +1211,8 @@ def _set_widget_alpha(self, widget, alpha: float) -> None:
         self._refresh_accounts_combo()
 
     def _refresh_instances_list(self) -> None:
+        if self.instance_combo is None:
+            return
         names = self.instance_manager.list_instances()
         self.instance_combo.configure(values=names)
         if names:
@@ -1218,7 +1225,8 @@ def _set_widget_alpha(self, widget, alpha: float) -> None:
             self._on_instance_selected(selected)
         else:
             self.instance_combo.set("")
-            self.instance_info_label.configure(text="Brak instancji. Utworz nowa w zakladce Instancje.")
+            if self.instance_info_label is not None:
+                self.instance_info_label.configure(text="Brak instancji. Utworz nowa w zakladce Instancje.")
             self.current_instance = None
         self.log(f"Lista instancji odswiezona ({len(names)}).")
 
