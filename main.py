@@ -14,10 +14,9 @@ Uruchomienie:
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import json
 import os
+import queue
 import re
 import secrets
 import shutil
@@ -1019,8 +1018,6 @@ DARK_MODE_COLORS = {
     "accent_primary": "#7c3aed",
     "accent_secondary": "#a78bfa",
     "accent_hover": "#6d28d9",
-    "accent_gradient_start": "#7c3aed",
-    "accent_gradient_end": "#a78bfa",
     "card_bg": "#25252c",
     "card_border": "#3f3f4f",
     "button_bg": "#7c3aed",
@@ -1031,9 +1028,6 @@ DARK_MODE_COLORS = {
     "success_bg": "#4ade80",
     "success_foreground": "#052e16",
 }
-
-ctk.set_default_color_theme("dark-blue")
-
 
 class ApexLauncherApp(ctk.CTk):
     def __init__(self) -> None:
@@ -1246,27 +1240,6 @@ class ApexLauncherApp(ctk.CTk):
 
         return page
 
-    def _fade_widget(self, widget, target_alpha: float, duration: int, on_complete: Optional[Callable] = None) -> None:
-        """Animate widget transparency using after() calls."""
-        try:
-            # CustomTkinter widgets don't support attributes("-alpha")
-            # Just show/hide the widget directly
-            if target_alpha == 0:
-                widget.grid_forget()
-                if on_complete:
-                    on_complete()
-            else:
-                widget.grid()
-                widget.tkraise()
-                if on_complete:
-                    on_complete()
-        except Exception:
-            # Fallback if animation not supported
-            widget.grid()
-            widget.tkraise()
-            if on_complete:
-                on_complete()
-
     def _slide_widget(self, widget, target_x: int, duration: int, on_complete: Optional[Callable] = None) -> None:
         """Slide widget horizontally using place animation."""
         try:
@@ -1290,18 +1263,6 @@ class ApexLauncherApp(ctk.CTk):
             widget.place(x=target_x, y=0, relwidth=1, relheight=1)
             if on_complete:
                 on_complete()
-
-    def _adjust_alpha(self, color: str, alpha: float) -> str:
-        """Adjust widget color alpha."""
-        return color
-
-    def _set_widget_alpha(self, widget, alpha: float) -> None:
-        """Set widget alpha transparency."""
-        try:
-            current_fg = widget.cget("fg_color") or "#1f1f23"
-            widget.configure(fg_color=current_fg)
-        except Exception:
-            pass
 
     # ---------------------------------------------------------------- strona Graj
     def _build_page_graj(self, page: ctk.CTkFrame) -> None:
@@ -1687,9 +1648,9 @@ class ApexLauncherApp(ctk.CTk):
         ctk.CTkLabel(dialog, text="Wersja Minecrafta:").pack(padx=20, anchor="w")
         ver_row = ctk.CTkFrame(dialog, fg_color="transparent")
         ver_row.pack(padx=20, pady=(0, 10), fill="x")
-        self.version_combo = ctk.CTkComboBox(ver_row, values=self.available_mc_versions, width=380)
-        self.version_combo.pack(side="left", padx=(0, 5))
-        self.version_combo.set(cfg.mc_version if cfg.mc_version in self.available_mc_versions else self.available_mc_versions[-1])
+        dialog_version_combo = ctk.CTkComboBox(ver_row, values=self.available_mc_versions, width=380)
+        dialog_version_combo.pack(side="left", padx=(0, 5))
+        dialog_version_combo.set(cfg.mc_version if cfg.mc_version in self.available_mc_versions else self.available_mc_versions[-1])
         ctk.CTkButton(ver_row, text="Odśwież", width=70, command=self._fetch_mc_versions).pack(side="left")
 
         ctk.CTkLabel(dialog, text="Loader:").pack(padx=20, anchor="w")
@@ -1726,7 +1687,7 @@ class ApexLauncherApp(ctk.CTk):
             try:
                 new_cfg = InstanceConfig(
                     name=name,
-                    mc_version=self.version_combo.get(),
+                    mc_version=dialog_version_combo.get(),
                     loader=loader_combo.get(),
                     ram_gb=int(ram_var.get()),
                     resolution=res_combo.get(),
@@ -2425,9 +2386,6 @@ def main() -> None:
 if __name__ == "__main__":
     app = ApexLauncherApp()
     app.mainloop()
-
-
-
 
 
 
