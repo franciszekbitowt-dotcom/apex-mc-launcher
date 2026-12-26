@@ -14,15 +14,20 @@ Uruchomienie:
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import threading
+import time
 import traceback
 import uuid
+import webbrowser
 import zipfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -201,6 +206,35 @@ class OfflineAccount:
             selected=bool(data.get("selected", False)),
         )
 
+
+
+@dataclass
+class MicrosoftAccount:
+    """Konto Microsoft / Xbox Live pobrane przez OAuth2 device code flow."""
+
+    username: str
+    uuid: str = ""
+    access_token: str = ""
+    refresh_token: str = ""
+    expires_at: float = 0.0  # timestamp UTC
+    selected: bool = False
+
+    def is_expired(self) -> bool:
+        return time.time() >= self.expires_at - 60
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "MicrosoftAccount":
+        return cls(
+            username=str(data.get("username", "")),
+            uuid=str(data.get("uuid", "")),
+            access_token=str(data.get("access_token", "")),
+            refresh_token=str(data.get("refresh_token", "")),
+            expires_at=float(data.get("expires_at", 0.0)),
+            selected=bool(data.get("selected", False)),
+        )
 # ============================================================================
 # Zarzadzanie instancjami (JSON + foldery)
 # ============================================================================
@@ -489,6 +523,130 @@ class AccountManager:
             if a.selected:
                 return a
         return accounts[0] if accounts else None
+
+
+class MicrosoftOAuthClient:
+    """Obsługa logowania Microsoft przez Device Code Flow (bez wbudowanej przeglądarki)."""
+
+    CLIENT_ID = "4b234d78-8a16-4b5c-a9e3-2f0e2f7e0d1e"
+    SCOPES = "XBoxLive.signin XBoxLive.offline_access"
+    AUTHORITY = "https://login.microsoftonline.com/consumers"
+    DEVICE_CODE_ENDPOINT = f"{AUTHORITY}/oauth2/v2.0/devicecode"
+    TOKEN_ENDPOINT = f"{AUTHORITY}/oauth2/v2.0/token"
+
+    def __init__(self, timeout: int = 30) -> None:
+        self.timeout = timeout
+        self.session = requests.Session()
+        self.session.headers.update({"User-Agent": USER_AGENT})
+
+    def request_device_code(self) -> Dict[str, Any]:
+        data = {"client_id": self.CLIENT_ID, "scope": self.SCOPES}
+        resp = self.session.post(self.DEVICE_CODE_ENDPOINT, data=data, timeout=self.timeout)
+        resp.raise_for_status()
+        return resp.json()
+
+    def poll_for_token(self, device_code: str, interval: int = 5, max_attempts: int = 60) -> Dict[str, Any]:
+        data = {
+            "client_id": self.CLIENT_ID,
+            "device_code": device_code,
+            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        }
+        for _ in range(max_attempts):
+            try:
+                resp = self.session.post(self.TOKEN_ENDPOINT, data=data, timeout=self.timeout)
+                resp.raise_for_status()
+                return resp.json()
+            except requests.HTTPError as exc:
+                if resp.status_code == 400:
+                    error = resp.json().get("error", "")
+                    if error == "authorization_pending":
+                        time.sleep(interval)
+                        continue
+                    if error == "slow_down":
+                        interval = max(interval, 10)
+                        time.sleep(interval)
+                        continue
+                    raise
+                raise
+            except requests.RequestException:
+                time.sleep(interval)
+                continue
+        raise ModrinthError("Timeout oczekiwania na zalogowanie się kontem Microsoft.")
+
+    def get_xbox_token(self, access_token: str) -> Dict[str, Any]:
+        payload = {
+            "Properties": {
+                "AuthMethod": "RPS",
+                "SiteName": "user.auth.xboxlive.com",
+                "RpsTicket": f"d={access_token}",
+            },
+            "RelyingParty": "http://auth.xboxlive.com",
+            "TokenType": "JWT",
+        }
+        resp = self.session.post(
+            "https://user.auth.xboxlive.com/user/authenticate", json=payload, timeout=self.timeout
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    def get_xsts_token(self, xbox_token: str) -> Dict[str, Any]:
+        payload = {
+            "Properties": {"SandboxId": "RETAIL", "UserTokens": [xbox_token]},
+            "RelyingParty": "rp://authservices.minecraft.net/",
+            "TokenType": "JWT",
+        }
+        resp = self.session.post(
+            "https://xsts.auth.xboxlive.com/xsts/authorize", json=payload, timeout=self.timeout
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+class MSAAccountManager:
+    """Zarządza kontami Microsoft (zapis/odczyt z pliku JSON)."""
+
+    def __init__(self, accounts_file: Path = BASE_DIR / "microsoft_accounts.json") -> None:
+        self.accounts_file = accounts_file
+
+    def load(self) -> List[MicrosoftAccount]:
+        if not self.accounts_file.exists():
+            return []
+        try:
+            raw = json.loads(self.accounts_file.read_text(encoding="utf-8"))
+            return [MicrosoftAccount.from_dict(d) for d in raw if isinstance(d, dict)]
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            print(f"[BŁĄD] Nie wczytano kont Microsoft: {exc}")
+            traceback.print_exc()
+            return []
+
+    def save(self, accounts: List[MicrosoftAccount]) -> None:
+        self.accounts_file.write_text(
+            json.dumps([a.to_dict() for a in accounts], indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
+    def add(self, account: MicrosoftAccount) -> MicrosoftAccount:
+        accounts = self.load()
+        accounts = [a for a in accounts if a.username.lower() != account.username.lower()]
+        account.selected = True
+        for a in accounts:
+            a.selected = False
+        accounts.append(account)
+        self.save(accounts)
+        return account
+
+    def get_selected(self) -> Optional[MicrosoftAccount]:
+        accounts = self.load()
+        for a in accounts:
+            if a.selected:
+                return a
+        return None
+
+    def remove(self, username: str) -> None:
+        accounts = self.load()
+        accounts = [a for a in accounts if a.username.lower() != username.lower()]
+        self.save(accounts)
+
 
 # ============================================================================
 # Klient API Modrinth (wyszukiwarka i pobieranie modow)
@@ -938,6 +1096,9 @@ class ApexLauncherApp(ctk.CTk):
         self.modrinth_client = ModrinthClient()
         self.minecraft_launcher = MinecraftLauncher()
         self.account_manager = AccountManager()
+        self.msa_client = MicrosoftOAuthClient()
+        self.msa_manager = MSAAccountManager()
+        self.msa_login_in_progress = False
 
         self.log_queue: "queue.Queue[str]" = queue.Queue()
         self.current_instance: Optional[str] = None
@@ -1074,18 +1235,18 @@ class ApexLauncherApp(ctk.CTk):
         if self._current_page_key is not None and not instant:
             old = self.pages.get(self._current_page_key)
             if old:
-                # Animate fade out of old page
-                self._fade_widget(old, target_alpha=0, duration=200, on_complete=lambda: old.grid_forget())
+                # Slide out old page to the left
+                self._slide_widget(old, target_x=-40, duration=150, on_complete=lambda: old.grid_forget())
         self._current_page_key = key
         for k, btn in self.nav_buttons.items():
             btn.configure(fg_color=(DARK_MODE_COLORS["accent_primary"] if k == key else "transparent"))
         if key not in self.pages:
             self.pages[key] = self._build_page(key)
         page = self.pages[key]
-        # Animate fade in of new page
-        page.grid(row=0, column=0, sticky="nsew")
+        # Slide in new page from the right
+        page.place(x=40, y=0, relwidth=1, relheight=1)
+        self._slide_widget(page, target_x=0, duration=150)
         page.tkraise()
-        self._fade_widget(page, target_alpha=1, duration=200)
 
     def _build_page(self, key: str) -> ctk.CTkFrame:
         """Build a page frame for the given navigation key."""
@@ -1128,6 +1289,30 @@ class ApexLauncherApp(ctk.CTk):
             # Fallback if animation not supported
             widget.grid()
             widget.tkraise()
+            if on_complete:
+                on_complete()
+
+    def _slide_widget(self, widget, target_x: int, duration: int, on_complete: Optional[Callable] = None) -> None:
+        """Slide widget horizontally using place animation."""
+        try:
+            current_x = widget.winfo_x()
+            steps = 10
+            step_delay = max(1, duration // steps)
+            delta = (target_x - current_x) / steps
+
+            def animate(step: int = 0) -> None:
+                if step <= steps:
+                    new_x = int(current_x + delta * step)
+                    widget.place(x=new_x, y=0, relwidth=1, relheight=1)
+                    widget.after(step_delay, lambda: animate(step + 1))
+                else:
+                    widget.place(x=target_x, y=0, relwidth=1, relheight=1)
+                    if on_complete:
+                        on_complete()
+
+            animate()
+        except Exception:
+            widget.place(x=target_x, y=0, relwidth=1, relheight=1)
             if on_complete:
                 on_complete()
 
@@ -1294,10 +1479,38 @@ class ApexLauncherApp(ctk.CTk):
     def _launch_thread(self, instance_name: str) -> None:
         try:
             cfg = self.instance_manager.load(instance_name)
-            account = self.account_manager.get_selected()
-            username = account.username if account else "Gracz"
-            user_uuid = account.uuid if account else offline_uuid(username)
-            token = "0"  # offline mode
+
+            # Sprawdź konto Microsoft lub offline
+            msa_account = self.msa_manager.get_selected()
+            offline_account = self.account_manager.get_selected()
+
+            if msa_account and msa_account.access_token:
+                # Microsoft login - użyj minecraft-launcher-lib do uzyskania access tokena MC
+                self.set_status("Pobieranie tokena Minecraft z Microsoft...")
+                mc_token = mclib.microsoft_account.refresh_microsoft_token(
+                    msa_account.refresh_token
+                ) if msa_account.refresh_token else None
+                if mc_token:
+                    access_token = mc_token["access_token"]
+                    uuid = mc_token["uuid"]
+                    username = mc_token["username"]
+                    token = access_token
+                else:
+                    # Fallback do danych przechowywanych
+                    username = msa_account.username
+                    uuid = msa_account.uuid
+                    token = msa_account.access_token
+                self.log(f"Używam konta Microsoft: {username}")
+            elif offline_account:
+                username = offline_account.username
+                user_uuid = offline_account.uuid
+                token = "0"  # offline mode
+                self.log(f"Używam konta offline: {username}")
+            else:
+                username = "Gracz"
+                uuid = offline_uuid(username)
+                token = "0"
+                self.log("Brak konta - używam domyślnego nicku 'Gracz' (offline).")
 
             java_path = self.java_path_entry.get().strip() or cfg.java_path or None
             ram_gb = int(self.ram_slider.get())
@@ -1333,7 +1546,7 @@ class ApexLauncherApp(ctk.CTk):
                 version_id=version_id,
                 instance_dir=instance_dir,
                 username=username,
-                uuid=user_uuid,
+                uuid=uuid,
                 token=token,
                 ram_gb=ram_gb,
                 use_aikar_flags=use_aikar,
@@ -1811,20 +2024,63 @@ class ApexLauncherApp(ctk.CTk):
     # ---------------------------------------------------------------- strona Konta / Profile
     def _build_page_konta(self, page: ctk.CTkFrame) -> None:
         page.grid_columnconfigure(0, weight=1)
-        page.grid_rowconfigure(1, weight=1)
+        page.grid_rowconfigure(2, weight=1)
 
         header = ctk.CTkFrame(page, fg_color="transparent")
         header.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 8))
-        ctk.CTkLabel(header, text="Konta / Profile (offline)", font=ctk.CTkFont(size=26, weight="bold")).pack(side="left")
-        ctk.CTkButton(header, text="Dodaj konto", width=110, command=self._dialog_add_account).pack(side="right", padx=4)
-        ctk.CTkButton(header, text="Odswiez", width=80, command=self._refresh_accounts_list).pack(side="right", padx=4)
+        ctk.CTkLabel(header, text="Konta / Profile", font=ctk.CTkFont(size=26, weight="bold")).pack(side="left")
+        ctk.CTkButton(header, text="Odswiez", width=80, command=self._refresh_konta_page).pack(side="right", padx=4)
 
-        self.accounts_frame = ctk.CTkScrollableFrame(page, fg_color=DARK_MODE_COLORS["surface_variant"])
-        self.accounts_frame.grid(row=1, column=0, sticky="nsew", padx=20, pady=8)
+        # Offline accounts section
+        offline_card = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
+        offline_card.grid(row=1, column=0, sticky="nsew", padx=20, pady=8)
+        offline_card.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(offline_card, text="Konta Offline", font=ctk.CTkFont(size=18, weight="bold"), text_color="#cccccc").grid(
+            row=0, column=0, padx=16, pady=(12, 4), sticky="w"
+        )
+
+        self.accounts_frame = ctk.CTkScrollableFrame(offline_card, fg_color=DARK_MODE_COLORS["surface_variant"])
+        self.accounts_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=8)
         self.accounts_frame.grid_columnconfigure(0, weight=1)
 
-        ctk.CTkLabel(page, text="Wybrane konto jest uzywane przy uruchamianiu gry (tryb offline).", text_color="#888888").grid(row=2, column=0, padx=20, pady=(0, 16), sticky="w")
-        self._refresh_accounts_list()
+        offline_btns = ctk.CTkFrame(offline_card, fg_color="transparent")
+        offline_btns.grid(row=2, column=0, padx=10, pady=(0, 12), sticky="w")
+        ctk.CTkButton(offline_btns, text="Dodaj konto", width=110, command=self._dialog_add_account).pack(side="left", padx=4)
+        ctk.CTkButton(offline_btns, text="Odswiez", width=80, command=self._refresh_konta_page).pack(side="left", padx=4)
+
+        ctk.CTkLabel(
+            page,
+            text="Wybrane konto jest używane przy uruchamianiu gry (tryb offline lub Microsoft).",
+            text_color="#888888",
+        ).grid(row=3, column=0, padx=20, pady=(0, 16), sticky="w")
+
+        # Microsoft accounts section
+        msa_card = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
+        msa_card.grid(row=4, column=0, sticky="nsew", padx=20, pady=8)
+        msa_card.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(msa_card, text="Konta Microsoft / Xbox Live", font=ctk.CTkFont(size=18, weight="bold"), text_color="#cccccc").grid(
+            row=0, column=0, padx=16, pady=(12, 4), sticky="w"
+        )
+
+        self.msa_frame = ctk.CTkScrollableFrame(msa_card, fg_color=DARK_MODE_COLORS["surface_variant"])
+        self.msa_frame.grid(row=1, column=0, sticky="nsew", padx=10, pady=8)
+        self.msa_frame.grid_columnconfigure(0, weight=1)
+
+        msa_btns = ctk.CTkFrame(msa_card, fg_color="transparent")
+        msa_btns.grid(row=2, column=0, padx=10, pady=(0, 12), sticky="w")
+        ctk.CTkButton(
+            msa_btns,
+            text="Zaloguj się Microsoft",
+            width=150,
+            fg_color=DARK_MODE_COLORS["accent_primary"],
+            hover_color=DARK_MODE_COLORS["accent_hover"],
+            command=self._login_microsoft,
+        ).pack(side="left", padx=4)
+        ctk.CTkButton(msa_btns, text="Odśwież", width=80, command=self._refresh_konta_page).pack(side="left", padx=4)
+
+        self._refresh_konta_page()
 
     def _refresh_accounts_list(self) -> None:
         for widget in self.accounts_frame.winfo_children():
@@ -1875,6 +2131,110 @@ class ApexLauncherApp(ctk.CTk):
             print(f"[BŁĄD] Dodawanie konta: {exc}")
             traceback.print_exc()
             messagebox.showerror("Blad", str(exc))
+
+    def _refresh_konta_page(self) -> None:
+        """Odświeża listy kont offline i Microsoft na stronie Konta."""
+        self._refresh_accounts_list()
+        self._refresh_msa_list()
+
+    def _refresh_msa_list(self) -> None:
+        """Odświeża listę kont Microsoft na stronie Konta."""
+        if not hasattr(self, "msa_frame") or self.msa_frame is None:
+            return
+        for widget in self.msa_frame.winfo_children():
+            widget.destroy()
+        accounts = self.msa_manager.load()
+        selected = self.msa_manager.get_selected()
+        for acc in accounts:
+            row = ctk.CTkFrame(self.msa_frame, fg_color=DARK_MODE_COLORS["surface_variant"], corner_radius=8)
+            row.pack(fill="x", padx=6, pady=4)
+            row.grid_columnconfigure(0, weight=1)
+
+            status = " ✅" if selected and selected.username == acc.username else ""
+            if acc.is_expired():
+                status += " ⚠️ wygasł"
+            label = f"{acc.username}{status}"
+
+            ctk.CTkLabel(row, text=label, anchor="w").grid(row=0, column=0, padx=12, pady=6, sticky="w")
+
+            btns = ctk.CTkFrame(row, fg_color="transparent")
+            btns.grid(row=0, column=1, padx=8, pady=6, sticky="e")
+
+            if not (selected and selected.username == acc.username):
+                ctk.CTkButton(btns, text="Wybierz", width=60, command=lambda u=acc.username: self._select_msa_account(u)).pack(side="left", padx=2)
+            ctk.CTkButton(btns, text="Usuń", width=50, fg_color=DARK_MODE_COLORS["warning_bg"], hover_color=DARK_MODE_COLORS["warning_hover"], command=lambda u=acc.username: self._remove_msa_account(u)).pack(side="left", padx=2)
+
+    def _login_microsoft(self) -> None:
+        """Rozpoczyna proces logowania Microsoft przez Device Code Flow."""
+        if self.msa_login_in_progress:
+            return
+        self.msa_login_in_progress = True
+        self.log("Rozpoczynanie logowania Microsoft...")
+
+        def run_login() -> None:
+            try:
+                device_data = self.msa_client.request_device_code()
+                user_code = device_data["user_code"]
+                device_code = device_data["device_code"]
+                verification_uri = device_data["verification_uri"]
+                interval = device_data.get("interval", 5)
+
+                self.after(0, lambda: self.log(f"Kod urządzenia: {user_code}"))
+                self.after(0, lambda: self.log(f"Wejdź na: {verification_uri} i wpisz kod."))
+                webbrowser.open(verification_uri)
+
+                token_data = self.msa_client.poll_for_token(device_code, interval=interval)
+                access_token = token_data["access_token"]
+                refresh_token = token_data.get("refresh_token", "")
+                expires_in = token_data.get("expires_in", 3600)
+                expires_at = time.time() + expires_in
+
+                # Get Xbox/XSTS tokens and Minecraft profile
+                xbox_data = self.msa_client.get_xbox_token(access_token)
+                xbox_token = xbox_data["Token"]
+                xsts_data = self.msa_client.get_xsts_token(xbox_token)
+                xsts_token = xsts_data["Token"]
+                user_hash = xsts_data["DisplayClaims"]["xui"][0]["uhs"]
+
+                # Use minecraft-launcher-lib to get Minecraft profile
+                account = mclib.microsoft_account.get_account_data(xsts_token)
+                username = account["username"]
+                uuid = account.get("uuid", "")
+
+                msa_acc = MicrosoftAccount(
+                    username=username,
+                    uuid=uuid,
+                    access_token=access_token,
+                    refresh_token=refresh_token,
+                    expires_at=expires_at,
+                )
+                self.msa_manager.add(msa_acc)
+                self.after(0, lambda: self.log(f"Zalogowano jako {username} (Microsoft)."))
+                self.after(0, self._refresh_msa_list)
+
+            except Exception as exc:
+                print(f"[BŁĄD] Logowanie Microsoft: {exc}")
+                traceback.print_exc()
+                self.after(0, lambda: messagebox.showerror("Błąd logowania Microsoft", str(exc)))
+            finally:
+                self.msa_login_in_progress = False
+
+        threading.Thread(target=run_login, daemon=True).start()
+
+    def _select_msa_account(self, username: str) -> None:
+        """Wybiera konto Microsoft jako aktywne."""
+        accounts = self.msa_manager.load()
+        for a in accounts:
+            a.selected = a.username == username
+        self.msa_manager.save(accounts)
+        self.log(f"Wybrano konto Microsoft: {username}")
+        self._refresh_msa_list()
+
+    def _remove_msa_account(self, username: str) -> None:
+        """Usuwa konto Microsoft z listy."""
+        if messagebox.askyesno("Usuń konto", f"Usunąć konto Microsoft '{username}'?"):
+            self.msa_manager.remove(username)
+            self._refresh_msa_list()
 
     # ---------------------------------------------------------------- strona Logi
     def _build_page_logi(self, page: ctk.CTkFrame) -> None:
