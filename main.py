@@ -1094,23 +1094,17 @@ class ApexLauncherApp(ctk.CTk):
         page.grid_rowconfigure(0, weight=1)
 
         if key == "graj":
-            ctk.CTkLabel(page, text="Graj", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
-            ctk.CTkButton(page, text="Wybierz instancję i uruchom", width=200).pack(pady=20)
+            self._build_page_graj(page)
         elif key == "instancje":
-            ctk.CTkLabel(page, text="Instancje", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
-            ctk.CTkButton(page, text="Lista instancji", width=200).pack(pady=20)
+            self._build_page_instancje(page)
         elif key == "mody":
-            ctk.CTkLabel(page, text="Mody i Modpacki", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
-            ctk.CTkButton(page, text="Otwórz Modrinth", width=200).pack(pady=20)
+            self._build_page_mody(page)
         elif key == "konta":
-            ctk.CTkLabel(page, text="Konta / Profile", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
-            ctk.CTkButton(page, text="Zarządzaj kontami", width=200).pack(pady=20)
+            self._build_page_konta(page)
         elif key == "logi":
-            ctk.CTkLabel(page, text="Logi i Diagnostyka", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
-            ctk.CTkTextbox(page, height=200).pack(pady=20, padx=20, fill="both", expand=True)
+            self._build_page_logi(page)
         elif key == "ustawienia":
-            ctk.CTkLabel(page, text="Ustawienia", font=ctk.CTkFont(size=26, weight="bold")).pack(pady=30)
-            ctk.CTkButton(page, text="Zapisz konfigurację", width=200).pack(pady=20)
+            self._build_page_ustawienia(page)
         else:
             ctk.CTkLabel(page, text=f"Strona: {key}", font=ctk.CTkFont(size=18)).pack(pady=50)
 
@@ -1159,7 +1153,7 @@ class ApexLauncherApp(ctk.CTk):
         ctk.CTkLabel(header, text="Graj", font=ctk.CTkFont(size=26, weight="bold")).pack(side="left")
         ctk.CTkButton(header, text="Odswiez instancje", width=140, command=self._refresh_instances_list).pack(side="right")
 
-        card = ctk.CTkFrame(page, fg_color=SURFACE_COLOR, corner_radius=12)
+        card = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
         card.grid(row=1, column=0, sticky="nsew", padx=20, pady=8)
         card.grid_columnconfigure(1, weight=1)
 
@@ -1205,7 +1199,7 @@ class ApexLauncherApp(ctk.CTk):
         self.aikar_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(flags_row, text="Uzyj optymalizacji Aikar's Flags / G1GC (stabilne FPS)", variable=self.aikar_var).pack(side="left")
 
-        play_btn = ctk.CTkButton(page, text="GRAJ", font=ctk.CTkFont(size=18, weight="bold"), height=44, fg_color=ACCENT_COLOR, hover_color=ACCENT_HOVER, command=self._on_play)
+        play_btn = ctk.CTkButton(page, text="GRAJ", font=ctk.CTkFont(size=18, weight="bold"), height=44, fg_color=DARK_MODE_COLORS["accent_primary"], hover_color=DARK_MODE_COLORS["accent_hover"], command=self._on_play)
         play_btn.grid(row=2, column=0, padx=20, pady=(8, 16), sticky="ew")
 
         self._refresh_accounts_combo()
@@ -1383,7 +1377,7 @@ class ApexLauncherApp(ctk.CTk):
         ctk.CTkButton(btns_top, text="Nowa instancja", width=120, command=self._dialog_new_instance).pack(side="left", padx=4)
         ctk.CTkButton(btns_top, text="Odswiez", width=80, command=self._refresh_instances_list).pack(side="left", padx=4)
 
-        list_card = ctk.CTkFrame(page, fg_color=SURFACE_COLOR, corner_radius=12)
+        list_card = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
         list_card.grid(row=1, column=0, sticky="nsew", padx=20, pady=8)
         list_card.grid_columnconfigure(0, weight=1)
         list_card.grid_rowconfigure(0, weight=1)
@@ -1562,7 +1556,7 @@ class ApexLauncherApp(ctk.CTk):
                 traceback.print_exc()
                 messagebox.showerror("Blad", f"Nie udalo się zapisac instancji:\n{exc}", parent=dialog)
 
-        ctk.CTkButton(btns, text="Zapisz", width=100, command=save, fg_color=ACCENT_COLOR, hover_color=ACCENT_HOVER).pack(side="left", padx=8)
+        ctk.CTkButton(btns, text="Zapisz", width=100, command=save, fg_color=DARK_MODE_COLORS["accent_primary"], hover_color=DARK_MODE_COLORS["accent_hover"]).pack(side="left", padx=8)
         ctk.CTkButton(btns, text="Anuluj", width=100, command=dialog.destroy).pack(side="left", padx=8)
 
     # ---------------------------------------------------------------- strona Mody
@@ -1574,16 +1568,16 @@ class ApexLauncherApp(ctk.CTk):
         header.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 8))
         ctk.CTkLabel(header, text="Mody (Modrinth)", font=ctk.CTkFont(size=26, weight="bold")).pack(side="left")
 
-        inst_row = ctk.CTkFrame(page, fg_color=SURFACE_COLOR, corner_radius=12)
+        inst_row = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
         inst_row.grid(row=1, column=0, sticky="ew", padx=20, pady=4)
         inst_row.grid_columnconfigure(3, weight=1)
         ctk.CTkLabel(inst_row, text="Instancja:", text_color="#cccccc").grid(row=0, column=0, padx=12, pady=10, sticky="w")
         self.mody_instance_combo = ctk.CTkComboBox(inst_row, values=[], width=260, command=self._on_mody_instance_selected)
         self.mody_instance_combo.grid(row=0, column=1, padx=8, pady=10, sticky="w")
         ctk.CTkButton(inst_row, text="Importuj .mrpack", width=120, command=self._import_mrpack).grid(row=0, column=2, padx=8, pady=10)
-        ctk.CTkButton(inst_row, text="Pakiet PvP/FPS (one-click)", width=150, fg_color=ACCENT_COLOR, hover_color=ACCENT_HOVER, command=self._install_pvp_pack).grid(row=0, column=3, padx=8, pady=10, sticky="e")
+        ctk.CTkButton(inst_row, text="Pakiet PvP/FPS (one-click)", width=150, fg_color=DARK_MODE_COLORS["accent_primary"], hover_color=DARK_MODE_COLORS["accent_hover"], command=self._install_pvp_pack).grid(row=0, column=3, padx=8, pady=10, sticky="e")
 
-        search_card = ctk.CTkFrame(page, fg_color=SURFACE_COLOR, corner_radius=12)
+        search_card = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
         search_card.grid(row=2, column=0, sticky="nsew", padx=20, pady=8)
         search_card.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(search_card, text="Szukaj modow:", text_color="#cccccc").grid(row=0, column=0, padx=12, pady=(12, 4), sticky="w")
@@ -1891,7 +1885,7 @@ class ApexLauncherApp(ctk.CTk):
         header.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 8))
         ctk.CTkLabel(header, text="Logi / Diagnostyka", font=ctk.CTkFont(size=26, weight="bold")).pack(side="left")
 
-        info = ctk.CTkFrame(page, fg_color=SURFACE_COLOR, corner_radius=12)
+        info = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
         info.grid(row=1, column=0, sticky="ew", padx=20, pady=8)
         ctk.CTkLabel(info, text="Panel podglądu logów znajduje się na dole okna (działa na żywo podczas uruchamiania gry).", text_color="#cccccc").pack(padx=16, pady=10, anchor="w")
         ctk.CTkLabel(info, text=f"Plik logów: {LOG_FILE}", text_color="#888888").pack(padx=16, pady=(0, 4), anchor="w")
@@ -1929,7 +1923,7 @@ class ApexLauncherApp(ctk.CTk):
         header.grid(row=0, column=0, sticky="ew", padx=20, pady=(16, 8))
         ctk.CTkLabel(header, text="Ustawienia", font=ctk.CTkFont(size=26, weight="bold")).pack(side="left")
 
-        card = ctk.CTkFrame(page, fg_color=SURFACE_COLOR, corner_radius=12)
+        card = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
         card.grid(row=1, column=0, sticky="ew", padx=20, pady=8)
         card.grid_columnconfigure(1, weight=1)
 
@@ -1961,7 +1955,7 @@ class ApexLauncherApp(ctk.CTk):
         self.settings_java_entry.grid(row=0, column=0, padx=(0, 8), sticky="ew")
         ctk.CTkButton(java_row, text="Przegladaj...", width=100, command=self._browse_settings_java).grid(row=0, column=1)
 
-        ctk.CTkButton(card, text="Zapisz ustawienia", width=140, fg_color=ACCENT_COLOR, hover_color=ACCENT_HOVER, command=self._save_settings).grid(row=8, column=0, columnspan=2, padx=16, pady=(10, 16))
+        ctk.CTkButton(card, text="Zapisz ustawienia", width=140, fg_color=DARK_MODE_COLORS["accent_primary"], hover_color=DARK_MODE_COLORS["accent_hover"], command=self._save_settings).grid(row=8, column=0, columnspan=2, padx=16, pady=(10, 16))
 
         self._load_settings_into_ui()
 
