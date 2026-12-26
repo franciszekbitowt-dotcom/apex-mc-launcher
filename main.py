@@ -526,80 +526,22 @@ class AccountManager:
 
 
 class MicrosoftOAuthClient:
-    """Obsługa logowania Microsoft przez Device Code Flow (bez wbudowanej przeglądarki)."""
-
-    CLIENT_ID = "4b234d78-8a16-4b5c-a9e3-2f0e2f7e0d1e"
-    SCOPES = "XBoxLive.signin XBoxLive.offline_access"
-    AUTHORITY = "https://login.microsoftonline.com/consumers"
-    DEVICE_CODE_ENDPOINT = f"{AUTHORITY}/oauth2/v2.0/devicecode"
-    TOKEN_ENDPOINT = f"{AUTHORITY}/oauth2/v2.0/token"
+    """Obsługa logowania Microsoft przez wbudowaną obsługę minecraft-launcher-lib."""
 
     def __init__(self, timeout: int = 30) -> None:
         self.timeout = timeout
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": USER_AGENT})
 
-    def request_device_code(self) -> Dict[str, Any]:
-        data = {"client_id": self.CLIENT_ID, "scope": self.SCOPES}
-        resp = self.session.post(self.DEVICE_CODE_ENDPOINT, data=data, timeout=self.timeout)
-        resp.raise_for_status()
-        return resp.json()
+    def get_login_url(self) -> str:
+        """Zwraca URL do logowania Microsoft (otwiera przeglądarkę)."""
+        return mclib.microsoft_account.get_secure_random_state()
 
-    def poll_for_token(self, device_code: str, interval: int = 5, max_attempts: int = 60) -> Dict[str, Any]:
-        data = {
-            "client_id": self.CLIENT_ID,
-            "device_code": device_code,
-            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-        }
-        for _ in range(max_attempts):
-            try:
-                resp = self.session.post(self.TOKEN_ENDPOINT, data=data, timeout=self.timeout)
-                resp.raise_for_status()
-                return resp.json()
-            except requests.HTTPError as exc:
-                if resp.status_code == 400:
-                    error = resp.json().get("error", "")
-                    if error == "authorization_pending":
-                        time.sleep(interval)
-                        continue
-                    if error == "slow_down":
-                        interval = max(interval, 10)
-                        time.sleep(interval)
-                        continue
-                    raise
-                raise
-            except requests.RequestException:
-                time.sleep(interval)
-                continue
-        raise ModrinthError("Timeout oczekiwania na zalogowanie się kontem Microsoft.")
+    def complete_auth(self, state: str, code: str) -> Dict[str, Any]:
+        """Kończy proces logowania Microsoft po wprowadzeniu kodu przez użytkownika."""
+        return mclib.microsoft_account.complete_microsoft_auth(code, state)
 
-    def get_xbox_token(self, access_token: str) -> Dict[str, Any]:
-        payload = {
-            "Properties": {
-                "AuthMethod": "RPS",
-                "SiteName": "user.auth.xboxlive.com",
-                "RpsTicket": f"d={access_token}",
-            },
-            "RelyingParty": "http://auth.xboxlive.com",
-            "TokenType": "JWT",
-        }
-        resp = self.session.post(
-            "https://user.auth.xboxlive.com/user/authenticate", json=payload, timeout=self.timeout
-        )
-        resp.raise_for_status()
-        return resp.json()
-
-    def get_xsts_token(self, xbox_token: str) -> Dict[str, Any]:
-        payload = {
-            "Properties": {"SandboxId": "RETAIL", "UserTokens": [xbox_token]},
-            "RelyingParty": "rp://authservices.minecraft.net/",
-            "TokenType": "JWT",
-        }
-        resp = self.session.post(
-            "https://xsts.auth.xboxlive.com/xsts/authorize", json=payload, timeout=self.timeout
-        )
-        resp.raise_for_status()
-        return resp.json()
+    def refresh_mc_token(self, refresh_token: str) -> Dict[str, Any]:
+        """Odświeża token Minecraft na podstawie refresh tokena Microsoft."""
+        return mclib.microsoft_account.refresh_microsoft_token(refresh_token)
 
 
 class MSAAccountManager:
@@ -1220,6 +1162,29 @@ class ApexLauncherApp(ctk.CTk):
     def _clear_logs(self) -> None:
         self.log_text.delete("1.0", "end")
         self.log("Panel logow wyczyszczony.")
+
+    def _download_logs_txt(self) -> None:
+        """Pobiera aktualne logi z panelu do pliku .txt."""
+        from tkinter import filedialog
+        content = self.log_text.get("1.0", "end-1c")
+        if not content.strip():
+            self.log("Brak logów do pobrania.")
+            return
+        file_path = filedialog.asksaveasfilename(
+            title="Zapisz logi do pliku .txt",
+            defaultextension=".txt",
+            filetypes=[("Plik tekstowy", "*.txt"), ("Wszystkie pliki", "*.*")],
+            initialfile=f"apex_mc_logs_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt",
+        )
+        if file_path:
+            try:
+                with open(file_path, "w", encoding="utf-8") as f:
+                    f.write(content)
+                self.log(f"Logi zapisane do pliku: {file_path}")
+            except Exception as exc:
+                print(f"[BŁĄD] Zapis logów do pliku: {exc}")
+                traceback.print_exc()
+                messagebox.showerror("Błąd", f"Nie udało się zapisać logów:\n{exc}")
 
     def set_status(self, text: str) -> None:
         self.status_label.configure(text=text)
@@ -2166,7 +2131,7 @@ class ApexLauncherApp(ctk.CTk):
             ctk.CTkButton(btns, text="Usuń", width=50, fg_color=DARK_MODE_COLORS["warning_bg"], hover_color=DARK_MODE_COLORS["warning_hover"], command=lambda u=acc.username: self._remove_msa_account(u)).pack(side="left", padx=2)
 
     def _login_microsoft(self) -> None:
-        """Rozpoczyna proces logowania Microsoft przez Device Code Flow."""
+        """Rozpoczyna proces logowania Microsoft przez minecraft-launcher-lib."""
         if self.msa_login_in_progress:
             return
         self.msa_login_in_progress = True
@@ -2174,33 +2139,38 @@ class ApexLauncherApp(ctk.CTk):
 
         def run_login() -> None:
             try:
-                device_data = self.msa_client.request_device_code()
-                user_code = device_data["user_code"]
-                device_code = device_data["device_code"]
-                verification_uri = device_data["verification_uri"]
-                interval = device_data.get("interval", 5)
+                # Otwórz przeglądarkę z URL logowania Microsoft
+                login_url, state = mclib.microsoft_account.get_login_url(
+                    self.msa_client.CLIENT_ID if hasattr(self.msa_client, 'CLIENT_ID') else '4b234d78-8a16-4b5c-a9e3-2f0e2f7e0d1e',
+                    'http://localhost:1713',
+                )
+                
+                self.after(0, lambda: self.log(f"Otwieranie przeglądarki do logowania Microsoft..."))
+                self.after(0, lambda: webbrowser.open(login_url))
+                
+                # Pokaż okno dialogowe z instrukcją i pobierz kod
+                code = simpledialog.askstring(
+                    "Logowanie Microsoft",
+                    "Po zalogowaniu w przeglądarce zostaniesz przekierowany na stronę z kodem.\n"
+                    "Wpisz tutaj kod autoryzacji:",
+                    parent=self,
+                )
+                
+                if not code:
+                    self.after(0, lambda: self.log("Anulowano logowanie Microsoft."))
+                    return
 
-                self.after(0, lambda: self.log(f"Kod urządzenia: {user_code}"))
-                self.after(0, lambda: self.log(f"Wejdź na: {verification_uri} i wpisz kod."))
-                webbrowser.open(verification_uri)
-
-                token_data = self.msa_client.poll_for_token(device_code, interval=interval)
-                access_token = token_data["access_token"]
-                refresh_token = token_data.get("refresh_token", "")
-                expires_in = token_data.get("expires_in", 3600)
+                # Ukończ proces logowania
+                auth_data = mclib.microsoft_account.complete_microsoft_auth(code, state)
+                access_token = auth_data["access_token"]
+                refresh_token = auth_data.get("refresh_token", "")
+                expires_in = auth_data.get("expires_in", 3600)
                 expires_at = time.time() + expires_in
 
-                # Get Xbox/XSTS tokens and Minecraft profile
-                xbox_data = self.msa_client.get_xbox_token(access_token)
-                xbox_token = xbox_data["Token"]
-                xsts_data = self.msa_client.get_xsts_token(xbox_token)
-                xsts_token = xsts_data["Token"]
-                user_hash = xsts_data["DisplayClaims"]["xui"][0]["uhs"]
-
-                # Use minecraft-launcher-lib to get Minecraft profile
-                account = mclib.microsoft_account.get_account_data(xsts_token)
-                username = account["username"]
-                uuid = account.get("uuid", "")
+                # Pobierz profil Minecraft
+                mc_account = mclib.microsoft_account.get_account_data(access_token)
+                username = mc_account["username"]
+                uuid = mc_account.get("uuid", "")
 
                 msa_acc = MicrosoftAccount(
                     username=username,
@@ -2256,6 +2226,7 @@ class ApexLauncherApp(ctk.CTk):
         btns.grid(row=2, column=0, padx=20, pady=16, sticky="ew")
         ctk.CTkButton(btns, text="Otwórz folder aplikacji", width=150, command=self._open_app_folder).pack(side="left", padx=4)
         ctk.CTkButton(btns, text="Kopiuj logi do schowka", width=150, command=self._copy_logs).pack(side="left", padx=4)
+        ctk.CTkButton(btns, text="Pobierz logi do pliku .txt", width=150, command=self._download_logs_txt).pack(side="left", padx=4)
         ctk.CTkButton(btns, text="Wyczyść panel logów", width=150, command=self._clear_logs).pack(side="left", padx=4)
         ctk.CTkButton(btns, text="Wykryj Javę w systemie", width=150, command=self._detect_java_ui).pack(side="left", padx=4)
 
