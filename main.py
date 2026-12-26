@@ -528,16 +528,21 @@ class AccountManager:
 class MicrosoftOAuthClient:
     """Obsługa logowania Microsoft przez wbudowaną obsługę minecraft-launcher-lib."""
 
-    def __init__(self, timeout: int = 30) -> None:
+    DEFAULT_CLIENT_ID = "4b234d78-8a16-4b5c-a9e3-2f0e2f7e0d1e"
+    DEFAULT_REDIRECT_URI = "http://localhost:1713"
+
+    def __init__(self, client_id: str = "", redirect_uri: str = "", timeout: int = 30) -> None:
+        self.client_id = client_id or self.DEFAULT_CLIENT_ID
+        self.redirect_uri = redirect_uri or self.DEFAULT_REDIRECT_URI
         self.timeout = timeout
 
-    def get_login_url(self) -> str:
-        """Zwraca URL do logowania Microsoft (otwiera przeglądarkę)."""
-        return mclib.microsoft_account.get_secure_random_state()
+    def get_login_url(self) -> Tuple[str, str]:
+        """Zwraca URL do logowania Microsoft oraz state (do walidacji)."""
+        return mclib.microsoft_account.get_login_url(self.client_id, self.redirect_uri)
 
     def complete_auth(self, state: str, code: str) -> Dict[str, Any]:
         """Kończy proces logowania Microsoft po wprowadzeniu kodu przez użytkownika."""
-        return mclib.microsoft_account.complete_microsoft_auth(code, state)
+        return mclib.microsoft_account.complete_microsoft_auth(code, state, self.client_id, self.redirect_uri)
 
     def refresh_mc_token(self, refresh_token: str) -> Dict[str, Any]:
         """Odświeża token Minecraft na podstawie refresh tokena Microsoft."""
@@ -2140,10 +2145,7 @@ class ApexLauncherApp(ctk.CTk):
         def run_login() -> None:
             try:
                 # Otwórz przeglądarkę z URL logowania Microsoft
-                login_url, state = mclib.microsoft_account.get_login_url(
-                    self.msa_client.CLIENT_ID if hasattr(self.msa_client, 'CLIENT_ID') else '4b234d78-8a16-4b5c-a9e3-2f0e2f7e0d1e',
-                    'http://localhost:1713',
-                )
+                login_url, state = self.msa_client.get_login_url()
                 
                 self.after(0, lambda: self.log(f"Otwieranie przeglądarki do logowania Microsoft..."))
                 self.after(0, lambda: webbrowser.open(login_url))
@@ -2161,7 +2163,7 @@ class ApexLauncherApp(ctk.CTk):
                     return
 
                 # Ukończ proces logowania
-                auth_data = mclib.microsoft_account.complete_microsoft_auth(code, state)
+                auth_data = self.msa_client.complete_auth(state, code)
                 access_token = auth_data["access_token"]
                 refresh_token = auth_data.get("refresh_token", "")
                 expires_in = auth_data.get("expires_in", 3600)
@@ -2290,6 +2292,24 @@ class ApexLauncherApp(ctk.CTk):
 
         ctk.CTkButton(card, text="Zapisz ustawienia", width=140, fg_color=DARK_MODE_COLORS["accent_primary"], hover_color=DARK_MODE_COLORS["accent_hover"], command=self._save_settings).grid(row=8, column=0, columnspan=2, padx=16, pady=(10, 16))
 
+        # Microsoft OAuth konfiguracja
+        msa_card = ctk.CTkFrame(page, fg_color=DARK_MODE_COLORS["surface"], corner_radius=12)
+        msa_card.grid(row=9, column=0, sticky="nsew", padx=20, pady=(16, 8))
+        msa_card.grid_columnconfigure(0, weight=1)
+
+        ctk.CTkLabel(msa_card, text="Microsoft / Xbox Live OAuth (opcjonalnie)", font=ctk.CTkFont(size=18, weight="bold"), text_color="#cccccc").grid(row=0, column=0, padx=16, pady=(12, 4), sticky="w")
+
+        ctk.CTkLabel(msa_card, text="Client ID (zarejestruj aplikację w Azure AD / Microsoft Entra ID):", text_color="#aaaaaa").grid(row=1, column=0, padx=16, pady=(8, 2), sticky="w")
+        self.settings_msa_client_id = ctk.CTkEntry(msa_card, placeholder_text="np. 12345678-abcd-1234-efgh-1234567890ab")
+        self.settings_msa_client_id.grid(row=2, column=0, padx=16, pady=(0, 8), sticky="ew")
+
+        ctk.CTkLabel(msa_card, text="Redirect URI:", text_color="#aaaaaa").grid(row=3, column=0, padx=16, pady=(8, 2), sticky="w")
+        self.settings_msa_redirect_uri = ctk.CTkEntry(msa_card, placeholder_text="http://localhost:1713")
+        self.settings_msa_redirect_uri.insert(0, "http://localhost:1713")
+        self.settings_msa_redirect_uri.grid(row=4, column=0, padx=16, pady=(0, 12), sticky="ew")
+
+        ctk.CTkLabel(msa_card, text="Instrukcja: Zarejestruj aplikację w https://portal.azure.com → Rejestracje aplikacji → Nowa rejestracja. Dodaj platformę Web z Redirect URI http://localhost:1713. Skopiuj Client ID (Identyfikator aplikacji) i wklej powyżej.", text_color="#666666", font=ctk.CTkFont(size=11)).grid(row=5, column=0, padx=16, pady=(0, 12), sticky="w")
+
         self._load_settings_into_ui()
 
     def _load_settings_into_ui(self) -> None:
@@ -2300,6 +2320,10 @@ class ApexLauncherApp(ctk.CTk):
         self.settings_aikar_var.set(bool(settings.get("use_aikar_flags", True)))
         self.settings_java_entry.delete(0, "end")
         self.settings_java_entry.insert(0, settings.get("java_path", ""))
+        self.settings_msa_client_id.delete(0, "end")
+        self.settings_msa_client_id.insert(0, settings.get("msa_client_id", ""))
+        self.settings_msa_redirect_uri.delete(0, "end")
+        self.settings_msa_redirect_uri.insert(0, settings.get("msa_redirect_uri", "http://localhost:1713"))
 
     def _save_settings(self) -> None:
         settings = {
@@ -2307,6 +2331,8 @@ class ApexLauncherApp(ctk.CTk):
             "resolution": self.settings_res_combo.get(),
             "use_aikar_flags": bool(self.settings_aikar_var.get()),
             "java_path": self.settings_java_entry.get().strip(),
+            "msa_client_id": self.settings_msa_client_id.get().strip(),
+            "msa_redirect_uri": self.settings_msa_redirect_uri.get().strip(),
         }
         try:
             SETTINGS_FILE.write_text(json.dumps(settings, indent=2, ensure_ascii=False), encoding="utf-8")
