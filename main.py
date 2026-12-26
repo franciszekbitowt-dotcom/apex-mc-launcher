@@ -1236,7 +1236,7 @@ class ApexLauncherApp(ctk.CTk):
             old = self.pages.get(self._current_page_key)
             if old:
                 # Slide out old page to the left
-                self._slide_widget(old, target_x=-40, duration=150, on_complete=lambda: old.grid_forget())
+                self._slide_widget(old, target_x=-40, duration=150, on_complete=lambda: old.place_forget())
         self._current_page_key = key
         for k, btn in self.nav_buttons.items():
             btn.configure(fg_color=(DARK_MODE_COLORS["accent_primary"] if k == key else "transparent"))
@@ -1248,11 +1248,10 @@ class ApexLauncherApp(ctk.CTk):
         self._slide_widget(page, target_x=0, duration=150)
         page.tkraise()
 
-    def _build_page(self, key: str) -> ctk.CTkFrame:
-        """Build a page frame for the given navigation key."""
-        page = ctk.CTkFrame(self.container, fg_color=DARK_MODE_COLORS["surface"])
+    def _build_page(self, key: str) -> ctk.CTkScrollableFrame:
+        """Build a scrollable page frame for the given navigation key."""
+        page = ctk.CTkScrollableFrame(self.container, fg_color=DARK_MODE_COLORS["surface"])
         page.grid_columnconfigure(0, weight=1)
-        page.grid_rowconfigure(0, weight=1)
 
         if key == "graj":
             self._build_page_graj(page)
@@ -1359,11 +1358,12 @@ class ApexLauncherApp(ctk.CTk):
         ctk.CTkLabel(card, text="Przydzial RAM (GB):", text_color="#cccccc").grid(row=5, column=0, padx=16, pady=(10, 4), sticky="w")
         ram_row = ctk.CTkFrame(card, fg_color="transparent")
         ram_row.grid(row=6, column=0, columnspan=2, padx=16, pady=(0, 10), sticky="w")
+        ram_row.grid_columnconfigure(0, weight=1)
         self.ram_slider = ctk.CTkSlider(ram_row, from_=MIN_RAM_GB, to=MAX_RAM_GB, width=220)
         self.ram_slider.set(DEFAULT_RAM_GB)
-        self.ram_slider.pack(side="left", padx=(0, 8))
+        self.ram_slider.grid(row=0, column=0, padx=(0, 8), sticky="w")
         self.ram_value_label = ctk.CTkLabel(ram_row, text=f"{DEFAULT_RAM_GB} GB", width=50)
-        self.ram_value_label.pack(side="left")
+        self.ram_value_label.grid(row=0, column=1, sticky="w")
         self.ram_slider.configure(command=lambda v: self.ram_value_label.configure(text=f"{int(float(v))} GB"))
 
         ctk.CTkLabel(card, text="Rozdzielczosc okna:", text_color="#cccccc").grid(row=7, column=0, padx=16, pady=(10, 4), sticky="w")
@@ -1381,8 +1381,9 @@ class ApexLauncherApp(ctk.CTk):
 
         flags_row = ctk.CTkFrame(card, fg_color="transparent")
         flags_row.grid(row=10, column=0, columnspan=3, padx=16, pady=(10, 16), sticky="w")
+        flags_row.grid_columnconfigure(0, weight=1)
         self.aikar_var = ctk.BooleanVar(value=True)
-        ctk.CTkCheckBox(flags_row, text="Uzyj optymalizacji Aikar's Flags / G1GC (stabilne FPS)", variable=self.aikar_var).pack(side="left")
+        ctk.CTkCheckBox(flags_row, text="Uzyj optymalizacji Aikar's Flags / G1GC (stabilne FPS)", variable=self.aikar_var).grid(row=0, column=0, sticky="w")
 
         play_btn = ctk.CTkButton(page, text="GRAJ", font=ctk.CTkFont(size=18, weight="bold"), height=44, fg_color=DARK_MODE_COLORS["accent_primary"], hover_color=DARK_MODE_COLORS["accent_hover"], command=self._on_play)
         play_btn.grid(row=2, column=0, padx=20, pady=(8, 16), sticky="ew")
@@ -2212,10 +2213,11 @@ class ApexLauncherApp(ctk.CTk):
                 self.after(0, lambda: self.log(f"Zalogowano jako {username} (Microsoft)."))
                 self.after(0, self._refresh_msa_list)
 
-            except Exception as exc:
-                print(f"[BŁĄD] Logowanie Microsoft: {exc}")
+            except Exception as login_exc:
+                print(f"[BŁĄD] Logowanie Microsoft: {login_exc}")
                 traceback.print_exc()
-                self.after(0, lambda: messagebox.showerror("Błąd logowania Microsoft", str(exc)))
+                err_msg = str(login_exc)
+                self.after(0, lambda: messagebox.showerror("Błąd logowania Microsoft", err_msg))
             finally:
                 self.msa_login_in_progress = False
 
